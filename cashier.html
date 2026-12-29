@@ -1,0 +1,47 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>كاشير مجمدات الأمير</title>
+<style>*{box-sizing:border-box;font-family:Cairo,Tahoma,sans-serif}body{margin:0;background:#eaf5fd;color:#14283a}header{background:#c8070d;color:#fff;padding:12px;font-size:22px;font-weight:bold}
+#app{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;padding:14px}.c{background:#fff;border-radius:14px;padding:14px;border-top:8px solid #c8070d}.c.prep{border-color:#f2b51d}.c.ready{border-color:#128c4a}.c.out{border-color:#1769c2}
+button,.b,input{font-size:16px;padding:9px 14px;margin:3px;border-radius:10px;border:1px solid #c8070d}button,.b{background:#c8070d;color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+@media print{header,.c,button,.b{display:none}.c.pr{display:block;border:0}}</style></head><body><header>👑 طلبات مجمدات الأمير</header><div id="app"></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const CONFIG = { apiKey:"AIzaSyAKHoBHQNeMO-gHBhRPcNz0a0yO2YKA-0g", authDomain:"mogamadat-alamer-47c3a.firebaseapp.com", projectId:"mogamadat-alamer-47c3a", appId:"1:263556041056:web:d123a577e9136b8daff605" };
+const ADMIN="kAyLzcoW8bSYztqHv04faPtCMj53";
+firebase.initializeApp(CONFIG);
+const db=firebase.firestore(), app=document.getElementById("app");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const NAMES={new:"جديد",prep:"بيتجهز",ready:"خلص",out:"اتحرك",done:"اتسلم"};
+const NEXT={new:"prep",prep:"ready",ready:"out",out:"done"};
+const BTN={new:"ابدأ التجهيز",prep:"خلص",ready:"اتحرك 🛵",out:"تم التسليم"};
+let orders=[], admin=false, ctx, stop;
+const wa=p=>{let n=p.replace(/\D/g,"");return n.startsWith("01")?"2"+n:n};
+function beep(){const o=ctx.createOscillator();o.connect(ctx.destination);o.frequency.value=880;o.start();o.stop(ctx.currentTime+.6)}
+function login(){ctx=new AudioContext();firebase.auth().signInWithEmailAndPassword(em.value,pw.value).catch(()=>alert("الإيميل أو الباسورد غلط"))}
+firebase.auth().onAuthStateChanged(u=>{
+  if(stop)stop();
+  if(!u){app.innerHTML=`<div class="c"><input id="em" type="email" placeholder="الإيميل"><input id="pw" type="password" placeholder="الباسورد"><button onclick="login()">دخول</button></div>`;return}
+  admin=u.uid===ADMIN; let first=true;
+  stop=db.collection("orders").orderBy("at","desc").limit(100).onSnapshot(q=>{
+    if(!first&&ctx&&q.docChanges().some(c=>c.type==="added"))beep();
+    first=false;orders=q.docs.map(d=>({...d.data(),id:d.id}));render();
+  },()=>app.innerHTML="مش مسموح، راجع الـ Rules");
+});
+function render(){
+  const list=orders.filter(o=>o.status!=="done"&&(admin||o.status==="ready"||o.status==="out"));
+  app.innerHTML=list.map(o=>`<div class="c ${esc(o.status)}" id="o${esc(o.id)}"><h3>#${esc(o.id.slice(-6))} - ${NAMES[o.status]||""}</h3>
+  <small>${new Date(o.at).toLocaleString("ar-EG")}</small><p><b>${esc(o.name)}</b> | ${esc(o.phone)}<br>${esc(o.address)}</p>
+  <ul>${(o.items||[]).map(i=>`<li>${esc(i.name)} ${esc(i.qty)} ${esc(i.prep)} - ${+i.price} ج.م</li>`).join("")}</ul>
+  <p><b>الإجمالي: ${+o.total} ج.م</b> (${esc(o.pay)})<br>${esc(o.note)}</p>
+  ${NEXT[o.status]&&(admin||o.status!=="new")?`<button onclick="next('${esc(o.id)}')">${BTN[o.status]}</button>`:""}
+  <a class="b" href="tel:${esc(o.phone)}">اتصال</a>${String(o.loc).startsWith("https://maps.google.com/")?`<a class="b" target="_blank" href="${esc(o.loc)}">📍 الموقع</a>`:""}
+  ${admin?`<button onclick="printOne('${esc(o.id)}')">طباعة</button>`:""}</div>`).join("")||"<p>مفيش طلبات دلوقتي</p>";
+}
+function next(id){
+  const o=orders.find(x=>x.id===id), to=NEXT[o.status];
+  if(to==="out"&&admin) window.open(`https://wa.me/${wa(o.phone)}?text=${encodeURIComponent("أوردرك من مجمدات الأمير اتحرك 🛵 وهيوصلك قريب، شكراً لثقتك ❤️")}`,"_blank");
+  db.collection("orders").doc(id).update({status:to}).catch(()=>alert("الحفظ فشل"));
+}
+function printOne(id){const el=document.getElementById("o"+id);el.classList.add("pr");print();el.classList.remove("pr")}
+</script></body></html>

@@ -109,17 +109,29 @@ function show(html){$("dlg").innerHTML=html+`<button class="alt" onclick="dlg.cl
 
 function openCart(){
   const it=items();
-  show(`<h2>طلبك</h2>${it.map(p=>`<div class="row"><span>${esc(p.name)} ${qtyText(p)}</span><b>${total([p])} ج.م</b></div>`).join("")}
+  show(`<h2>طلبك</h2>${it.map(p=>`<div class="row"><span>${esc(p.name)} ${qtyText(p)}${p.prep?`<select onchange="prep['${p.id}']=this.value"><option value="">طريقة التجهيز</option>${p.prep.split(/[,،]/).map(v=>`<option ${prep[p.id]===v.trim()?"selected":""}>${esc(v.trim())}</option>`).join("")}</select>`:""}</span><b>${total([p])} ج.م</b></div>`).join("")}
   ${areas().length?`<select id="ar" onchange="sum()"><option value="">اختار منطقة التوصيل</option>${areas().map((x,i)=>`<option value="${i}">${esc(x.name)} (${x.fee} ج.م)</option>`).join("")}</select>`:""}
   <p class="price" id="sum">المنتجات: ${total(it)} ج.م</p>
-  <input id="cn" placeholder="اسمك"><input id="cp" type="tel" placeholder="رقم موبايلك">
+  <select id="pay"><option>كاش عند الاستلام</option><option>إنستاباي</option><option>فودافون كاش</option></select>
+  <button class="alt" id="lb" onclick="locate()">${loc?"✅ اتحدد موقعك":"📍 ابعت موقعي (اختياري)"}</button><br><br><input id="cn" placeholder="اسمك"><input id="cp" type="tel" placeholder="رقم موبايلك">
   <textarea id="ca" placeholder="العنوان بالتفصيل"></textarea><input id="nt" placeholder="ملاحظات (اختياري)">
   <button onclick="send()">ابعت الطلب على واتساب</button> `);
+  try{const me=JSON.parse(localStorage.amirMe);$("cn").value=me.n;$("cp").value=me.p;$("ca").value=me.a}catch(e){}
 }
 const areas=()=>(data.areas||"").split("\n").map(l=>{const [name,fee]=l.split(/[:=]/);return{name:name.trim(),fee:+fee||0}}).filter(x=>x.name);
 const area=()=>$("ar")?.value?areas()[$("ar").value]:null;
 function sum(){$("sum").textContent=`الإجمالي بالتوصيل: ${total(items())+(area()?.fee||0)} ج.م`}
 window.alert=m=>{let t=$("msg");if(!t){t=document.createElement("p");t.id="msg";t.setAttribute("role","alert");t.style.cssText="position:sticky;top:0;background:#f2b51d;padding:10px;border-radius:10px;font-weight:700;z-index:9"}t.textContent=m;($("dlg").open?$("dlg"):document.body).prepend(t)};
+const prep={}; let pending=null, loc="";
+function locate(){
+  if(!navigator.geolocation) return alert("الموبايل مش بيدعم تحديد الموقع");
+  navigator.geolocation.getCurrentPosition(g=>{loc=`https://maps.google.com/?q=${g.coords.latitude},${g.coords.longitude}`;$("lb").textContent="✅ اتحدد موقعك"},()=>alert("اسمح بالوصول للموقع وجرب تاني"));
+}
+function saveOrder(){
+  if(!live||!pending) return;
+  const o=pending; pending=null;
+  db.collection("orders").doc(o.id).set(o.data).catch(()=>{pending=o});
+}
 function send(){
   const n=$("cn").value.trim(), p=$("cp").value.trim(), a=$("ca").value.trim(), it=items();
   if(!n||!p||!a) return alert("اكتب الاسم والموبايل والعنوان");
@@ -127,9 +139,24 @@ function send(){
   if(total(it)<(data.min||0)) return alert(`أقل طلب ${data.min} ج.م`);
   const z=area(); if(areas().length&&!z) return alert("اختار منطقة التوصيل");
   if(!data.phone) return alert("رقم واتساب المحل لسه متضافش (من صفحة الأدمن)");
-  const msg=`طلب جديد من مجمدات الأمير\n\n${it.map(x=>`• ${x.name} ${qtyText(x)} = ${total([x])} ج.م`).join("\n")}\n\n${z?`التوصيل (${z.name}): ${z.fee} ج.م\n`:""}الإجمالي: ${total(it)+(z?.fee||0)} ج.م\n${$("nt").value?`ملاحظات: ${$("nt").value}\n`:""}الاسم: ${n}\nالموبايل: ${p}\nالعنوان: ${a}`;
+  const line="━━━━━━━━━━━━", fee=z?.fee||0, now=new Date(), note=$("nt").value.trim();
+  const msg=[
+    "👑 *مجمدات الأمير* 👑","🧾 *طلب جديد* رقم "+String(now.getTime()).slice(-6),
+    "📅 "+now.toLocaleString("ar-EG",{dateStyle:"medium",timeStyle:"short"}),line,
+    "👤 *بيانات العميل*","الاسم: "+n,"الموبايل: "+p,"العنوان: "+a,...(loc?["📍 الموقع: "+loc]:[]),"💳 الدفع: "+$("pay").value,line,
+    "🛒 *تفاصيل الطلب*",
+    ...it.map((x,i)=>`${i+1}) *${x.name}*\n     ${x.kg?"الوزن: "+kilo(x.n):"الكمية: "+x.n}${prep[x.id]?" ("+prep[x.id]+")":""} | السعر: ${total([x])} ج.م`),
+    line,"المنتجات: "+total(it)+" ج.م",
+    ...(z?[`التوصيل (${z.name}): ${fee} ج.م`]:[]),
+    `💰 *الإجمالي: ${+(total(it)+fee).toFixed(2)} ج.م*`,
+    ...(note?[line,"📝 *ملاحظات:* "+note]:[]),
+    line,"شكراً لاختياركم مجمدات الأمير ❄️"
+  ].join("\n");
+  try{localStorage.amirMe=JSON.stringify({n,p,a})}catch(e){}
+  pending={id:String(now.getTime()),data:{status:"new",at:now.getTime(),name:n,phone:p,address:a,loc,note,pay:$("pay").value,
+    items:it.map(x=>({name:x.name,qty:x.kg?kilo(x.n):"× "+x.n,prep:prep[x.id]||"",price:total([x])})),total:+(total(it)+fee).toFixed(2)}};
   const url=`https://wa.me/${data.phone}?text=${encodeURIComponent(msg)}`;
-  show(`<h2>طلبك جاهز</h2><p>دوس الزرار، وبعدين دوس "إرسال" جوه الواتساب.</p><p><a href="${esc(url)}" target="_blank" rel="noopener" style="display:block;background:#128c4a;color:#fff;text-align:center;padding:12px;border-radius:30px;font-weight:700;text-decoration:none">افتح واتساب</a></p>`);
+  show(`<h2>طلبك جاهز</h2><p>دوس الزرار، وبعدين دوس "إرسال" جوه الواتساب.</p><p><a href="${esc(url)}" target="_blank" rel="noopener" onclick="saveOrder()" style="display:block;background:#128c4a;color:#fff;text-align:center;padding:12px;border-radius:30px;font-weight:700;text-decoration:none">افتح واتساب</a></p>`);
 }
 
 function openAdmin(){
@@ -141,6 +168,7 @@ function openAdmin(){
   <button onclick="savePhone()">احفظ الإعدادات</button><hr style="margin:12px 0">
   <input type="hidden" id="eid"><input id="pn" placeholder="اسم المنتج والوزن"><input id="pp" type="number" min="0" placeholder="السعر"><input id="po" type="number" placeholder="السعر قبل العرض (اختياري)">
   <select id="pc">${CATS.map(c=>`<option>${c}</option>`).join("")}</select>
+  <input id="pr" placeholder="طرق التجهيز (اختياري): مفروم، مكعبات">
   <label><input type="checkbox" id="kg" style="width:auto"> يتباع بالوزن (اكتب سعر الكيلو)</label><br>
   <label><input type="checkbox" id="out" style="width:auto"> خلصان</label><br>
   <label>صورة (اختياري)</label><input id="pi" type="file" accept="image/*">
@@ -157,7 +185,7 @@ async function savePhone(){
   const st={phone:n,areas:$("as").value,min:+$("mn").value||0};
   try{ if(live) await db.doc("shop/settings").set(st); else {Object.assign(data,st);persist()} $("ph").value=n; alert("اتحفظ") }catch(e){fail()}
 }
-function edit(id){const p=data.products.find(x=>x.id===id);$("eid").value=id;$("pn").value=p.name;$("pp").value=p.price;$("po").value=p.old||"";$("pc").value=p.cat||"أخرى";$("out").checked=!!p.out;$("kg").checked=!!p.kg;$("dlg").scrollTop=0}
+function edit(id){const p=data.products.find(x=>x.id===id);$("eid").value=id;$("pn").value=p.name;$("pp").value=p.price;$("po").value=p.old||"";$("pc").value=p.cat||"أخرى";$("out").checked=!!p.out;$("kg").checked=!!p.kg;$("pr").value=p.prep||"";$("dlg").scrollTop=0}
 async function shrink(file){
   const im=await createImageBitmap(file), k=Math.min(1,400/Math.max(im.width,im.height)), c=document.createElement("canvas");
   c.width=im.width*k; c.height=im.height*k; c.getContext("2d").drawImage(im,0,0,c.width,c.height);
@@ -167,7 +195,7 @@ async function saveProduct(){
   const id=$("eid").value, name=$("pn").value.trim(), price=+$("pp").value, f=$("pi").files[0];
   if(!name||!(price>0)) return alert("اكتب الاسم والسعر");
   try{
-    const p={name,price,old:+$("po").value||0,cat:$("pc").value,out:$("out").checked,kg:$("kg").checked,img:f?await shrink(f):(data.products.find(x=>x.id===id)?.img||"")};
+    const p={name,price,old:+$("po").value||0,cat:$("pc").value,out:$("out").checked,kg:$("kg").checked,prep:$("pr").value.trim(),img:f?await shrink(f):(data.products.find(x=>x.id===id)?.img||"")};
     if(live) await (id?db.collection("products").doc(id).set(p):db.collection("products").add(p));
     else { if(id) Object.assign(data.products.find(x=>x.id===id),p); else data.products.push({...p,id:""+Date.now()}); persist() }
     openAdmin();
